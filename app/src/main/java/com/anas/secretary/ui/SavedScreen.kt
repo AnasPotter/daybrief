@@ -38,6 +38,9 @@ import com.anas.secretary.data.SavedItem
 import com.anas.secretary.logic.LinkPreview
 import com.anas.secretary.util.Fmt
 import com.anas.secretary.util.Prefs
+import com.anas.secretary.util.VideoDl
+import com.anas.secretary.util.Features
+import android.content.Intent
 import kotlinx.coroutines.launch
 
 // ======================= SAVED =======================
@@ -109,6 +112,11 @@ fun SavedScreen(v: Int) {
     var why by remember { mutableStateOf<String?>(null) }
     val retrying = remember { mutableStateListOf<Long>() }
     val scope = rememberCoroutineScope()
+    // Saved ids whose video is downloaded (re-read when a download finishes or is removed)
+    val vv = VideoDl.version.intValue
+    LaunchedEffect(list, vv) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { VideoDl.scan(ctx) } }
+    // A file still being written isn't "on the phone" yet
+    val onPhone = VideoDl.index.value.keys - VideoDl.progress.keys
 
     // Fill in previews that failed or didn't finish (e.g. you were offline)
     LaunchedEffect(v) {
@@ -121,11 +129,21 @@ fun SavedScreen(v: Int) {
         if (todo.isNotEmpty()) Repo.changed() // refresh so "Loading preview…" disappears
     }
 
-    val groups = remember(list) { list.groupBy { SavedGroups.name(it) } } // newest group first
+    val byApp = remember(list) { list.groupBy { SavedGroups.name(it) } } // newest group first
+    // Your own group may also be called "Videos" (Move to group takes any name): then the two share one group
+    val ownVideos = VIDEOS in byApp
+    val groups = remember(byApp, onPhone) {
+        val vids = list.filter { it.id in onPhone }
+        if (vids.isEmpty()) byApp else byApp + (VIDEOS to (byApp[VIDEOS].orEmpty() + vids).distinctBy { it.id })
+    }
     val current = filter?.takeIf { it in groups }
 
     fun open(s: SavedItem) {
-        if (s.url != null) openUrl(ctx, s.url) else s.image?.let { viewing = it }
+        when {
+            s.id in onPhone -> ctx.startActivity(Intent(ctx, VideoActivity::class.java).putExtra("id", s.id))
+            s.url != null -> openUrl(ctx, s.url)
+            else -> s.image?.let { viewing = it }
+        }
     }
     fun retry(s: SavedItem) {
         val link = s.url ?: return
@@ -164,7 +182,7 @@ fun SavedScreen(v: Int) {
                 )
             }
         }
-        val shown = if (current == null) groups.keys.toList() else listOf(current)
+        val shown = if (current == null) groups.keys.filter { it != VIDEOS || ownVideos } else listOf(current)
         shown.forEach { g ->
             val items = groups[g].orEmpty()
             val limit = if (current == null) (if (size == "grid") 4 else 2) else items.size
@@ -224,7 +242,32 @@ fun SavedScreen(v: Int) {
             },
             onRetry = { acting = null; retry(s) },
             onMove = { acting = null; moving = s },
-            onDelete = { acting = null; Repo.deleteSaved(s.id) }
+            onDelete = { acting = null; Repo.deleteSaved(s.id) },
+            video = when {
+                s.id in VideoDl.progress -> VideoState.Downloading
+                s.id in onPhone -> VideoState.OnPhone
+                Features.saved && VideoDl.isVideoLink(s.url) && Prefs.videoMode != "never" -> VideoState.Can
+                else -> VideoState.None
+            },
+            onVideo = { action ->
+                acting = null
+                val f = VideoDl.file(ctx, s.id)
+                when (action) {
+                    "download" -> {
+                        val now = VideoDl.start(ctx.applicationContext, s.id, s.url!!)
+                        Toast.makeText(ctx, if (now) "Downloading the video…" else "The video downloads on Wi-Fi", Toast.LENGTH_SHORT).show()
+                    }
+                    "cancel" -> VideoDl.cancel(s.id)
+                    "play" -> open(s)
+                    "gallery" -> if (f != null) scope.launch {
+                        val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { VideoDl.saveToGallery(ctx, f, s.title) }
+                        Toast.makeText(ctx, if (ok) "Video saved to Gallery" else "Couldn't save to Gallery", Toast.LENGTH_SHORT).show()
+                    }
+                    "share" -> if (f != null) VideoDl.share(ctx, f)
+                    "link" -> s.url?.let { openUrl(ctx, it) }
+                    "remove" -> VideoDl.remove(ctx, s.id)
+                }
+            }
         )
     }
     editing?.let { s -> EditSavedDialog(s) { editing = null } }
@@ -292,7 +335,8 @@ private fun GroupChips(groups: Map<String, List<SavedItem>>, total: Int, current
         modifier = Modifier.padding(bottom = 6.dp)
     ) {
         item(key = "all") { Chip("All", total, current == null, null) { onPick(null) } }
-        items(groups.keys.toList(), key = { it }) { g -> Chip(g, groups[g].orEmpty().size, current == g, g) { onPick(g) } }
+        groups[VIDEOS]?.let { v -> item(key = VIDEOS) { Chip(VIDEOS, v.size, current == VIDEOS, null) { onPick(VIDEOS) } } }
+        items(groups.keys.filter { it != VIDEOS }, key = { it }) { g -> Chip(g, groups[g].orEmpty().size, current == g, g) { onPick(g) } }
     }
 }
 
@@ -349,7 +393,49 @@ private fun loading(s: SavedItem) = s.url != null && headline(s) == null && s.im
 
 /** The picture, or a tinted box with the app's letters when there is none. */
 @Composable
-private fun SavedThumb(s: SavedItem, group: String, busy: Boolean, modifier: Modifier) {
+private fun SavedThumb(s: SavedItem, group: String, busy: Boolean, modifier: Modifier, big: Boolean = false) {
+    Box(modifier) {
+        SavedThumbBase(s, group, busy, Modifier.matchParentSize())
+        VideoMark(s.id, big)
+    }
+}
+
+/** Download progress ring while a video downloads; a play mark (and "On phone" on big tiles) once it's here. */
+@Composable
+private fun BoxScope.VideoMark(id: Long, big: Boolean) {
+    val pct = VideoDl.progress[id]
+    val here = VideoDl.onPhone(id)
+    if (pct != null) {
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(contentAlignment = Alignment.Center) {
+                    val ring = if (big) 54.dp else 30.dp
+                    if (pct < 0f) CircularProgressIndicator(Modifier.size(ring), color = Color.White, strokeWidth = 3.dp)
+                    else CircularProgressIndicator(progress = { pct / 100f }, modifier = Modifier.size(ring), color = Color.White,
+                        strokeWidth = 3.dp, trackColor = Color.White.copy(alpha = 0.25f))
+                    if (pct >= 0f) Text("${pct.toInt()}%", fontSize = if (big) 13.sp else 9.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                }
+                if (big) Text("Downloading…", fontSize = 12.sp, color = Color.White, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    } else if (here) {
+        if (big) Row(
+            Modifier.align(Alignment.TopStart).padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.PlayArrow, null, tint = Color.White, modifier = Modifier.size(13.dp))
+            val len = videoLength(id)
+            Text(" On phone" + (len?.let { " · $it" } ?: ""), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Color.White)
+        } else Box(
+            Modifier.align(Alignment.Center).size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Default.PlayArrow, "Video on phone", tint = Color.White, modifier = Modifier.size(16.dp)) }
+    }
+}
+
+@Composable
+private fun SavedThumbBase(s: SavedItem, group: String, busy: Boolean, modifier: Modifier) {
     if (s.image != null) {
         Thumb(s.image, modifier, alignTop = s.url == null)
     } else {
@@ -369,7 +455,20 @@ private fun SubLine(s: SavedItem) {
             style = androidx.compose.ui.text.TextStyle(textDirection = androidx.compose.ui.text.style.TextDirection.Content),
             modifier = Modifier.padding(top = 3.dp))
     }
-    Text(Fmt.short(s.created), fontSize = 12.sp, color = p.sub, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+    val ctx = LocalContext.current
+    val here = VideoDl.onPhone(s.id)
+    val failed = VideoDl.failed[s.id]
+    val pct = VideoDl.progress[s.id]
+    val extra = when {
+        pct != null -> if (pct < 0f) "  ·  Getting the video…" else "  ·  Downloading ${pct.toInt()}%"
+        here -> "  ·  On phone" + (videoLength(s.id)?.let { " · $it" } ?: "")
+        failed != null -> "  ·  $failed"
+        s.id in remember(s.id, VideoDl.version.intValue) { Prefs.videoPending } -> "  ·  Waits for Wi-Fi"
+        VideoDl.isVideoLink(s.url) && Prefs.videoMode != "never" -> "  ·  Not downloaded"
+        else -> ""
+    }
+    Text(Fmt.short(s.created) + extra, fontSize = 12.sp, color = if (failed != null && pct == null && !here) p.danger else p.sub,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
 }
 
 @Composable
@@ -416,7 +515,7 @@ private fun SavedRow(s: SavedItem, group: String, busy: Boolean, onOpen: () -> U
 @Composable
 private fun SavedTile(s: SavedItem, group: String, busy: Boolean, modifier: Modifier, onOpen: () -> Unit, onMore: () -> Unit) {
     Box(modifier.aspectRatio(0.82f).clip(RoundedCornerShape(22.dp)).combinedClickable(onClick = onOpen, onLongClick = onMore)) {
-        SavedThumb(s, group, busy, Modifier.fillMaxSize())
+        SavedThumb(s, group, busy, Modifier.fillMaxSize(), big = true)
         val h = headline(s)
         val n = ownNote(s)
         if (h != null || n != null) Column(
@@ -444,7 +543,7 @@ private fun SavedTile(s: SavedItem, group: String, busy: Boolean, modifier: Modi
 @Composable
 private fun SavedCardMedium(s: SavedItem, group: String, busy: Boolean, onOpen: () -> Unit, onMore: () -> Unit) {
     GroupBox(Modifier.combinedClickable(onClick = onOpen, onLongClick = onMore)) {
-        SavedThumb(s, group, busy, Modifier.fillMaxWidth().height(120.dp))
+        SavedThumb(s, group, busy, Modifier.fillMaxWidth().height(120.dp), big = true)
         Row(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 TitleText(s, 15, FontWeight.Medium)
@@ -461,7 +560,8 @@ private fun SavedCardMedium(s: SavedItem, group: String, busy: Boolean, onOpen: 
 @Composable
 private fun SavedActions(
     s: SavedItem, group: String, onDismiss: () -> Unit, onOpen: () -> Unit, onEdit: () -> Unit, onTask: () -> Unit,
-    onRetry: () -> Unit, onMove: () -> Unit, onDelete: () -> Unit
+    onRetry: () -> Unit, onMove: () -> Unit, onDelete: () -> Unit,
+    video: VideoState = VideoState.None, onVideo: (String) -> Unit = {}
 ) {
     val p = LocalPalette.current
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.card, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
@@ -481,11 +581,28 @@ private fun SavedActions(
                         .clip(RoundedCornerShape(14.dp)).background(p.field).padding(12.dp))
             }
             val actions = buildList {
-                add(Triple(if (s.url != null) "Open" else "View picture", p.text, onOpen))
+                when (video) {
+                    VideoState.OnPhone -> {
+                        add(Triple("Play", p.text, { onVideo("play") }))
+                        add(Triple("Save to Gallery", p.text, { onVideo("gallery") }))
+                        add(Triple("Share video", p.text, { onVideo("share") }))
+                        add(Triple("Open in ${SavedGroups.name(s.copy(grp = null))}", p.text, { onVideo("link") }))
+                    }
+                    VideoState.Downloading -> {
+                        add(Triple(if (s.url != null) "Open" else "View picture", p.text, onOpen))
+                        add(Triple("Stop download", p.text, { onVideo("cancel") }))
+                    }
+                    VideoState.Can -> {
+                        add(Triple(if (s.url != null) "Open" else "View picture", p.text, onOpen))
+                        add(Triple(if (VideoDl.failed[s.id] != null) "Try downloading again" else "Download video", p.accent, { onVideo("download") }))
+                    }
+                    VideoState.None -> add(Triple(if (s.url != null) "Open" else "View picture", p.text, onOpen))
+                }
                 add(Triple(if (s.note.isBlank()) "Add a note" else "Edit", p.text, onEdit))
                 add(Triple("Add to tasks", p.text, onTask))
                 if (s.url != null && s.image == null) add(Triple("Load the preview again", p.text, onRetry))
                 add(Triple("Move to group…", p.text, onMove))
+                if (video == VideoState.OnPhone) add(Triple("Remove download", p.danger, { onVideo("remove") }))
                 add(Triple("Delete", p.danger, onDelete))
             }
             Column(Modifier.clip(RoundedCornerShape(18.dp)).background(p.field)) {
@@ -596,3 +713,11 @@ private fun WhyNoPreviewDialog(log: String, onDone: () -> Unit) {
         confirmButton = { TextAction("OK", onClick = onDone) }
     )
 }
+
+private const val VIDEOS = "Videos"
+
+enum class VideoState { None, Can, Downloading, OnPhone }
+
+/** "0:24" for a downloaded video, or null (from [VideoDl.index], read off the main thread). */
+private fun videoLength(id: Long): String? =
+    VideoDl.index.value[id]?.takeIf { it > 0 }?.let { VideoDl.length(it) }

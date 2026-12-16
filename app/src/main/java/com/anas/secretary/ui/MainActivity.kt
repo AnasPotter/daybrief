@@ -138,6 +138,11 @@ class MainActivity : ComponentActivity() {
         // Glows rest while Daybrief itself is open: they'd only repeat what Brief shows, and they draw on every frame
         com.anas.secretary.edge.EdgeLight.ownAppInFront = true
         com.anas.secretary.edge.EdgeLight.refresh()
+        // Video downloads that waited for Wi-Fi
+        if (com.anas.secretary.util.Prefs.videoPending.isNotEmpty()) com.anas.secretary.util.Bg.scope.launch {
+            val saved = Repo.saved().associateBy { it.id }
+            com.anas.secretary.util.VideoDl.resumePending(this@MainActivity) { saved[it]?.url }
+        }
         com.anas.secretary.service.NotifListener.refreshEdgeLighting()
     }
 
@@ -348,8 +353,11 @@ fun SavedDialog(initUrl: String = "", heading: String = "Save a link or note", o
                 if (url.isBlank() && note.isBlank()) return@TextAction
                 val link = Regex("""https?://\S+""").find(url.trim())?.value
                     ?: url.trim().ifBlank { null }?.let { "https://$it" }
-                Repo.addSaved(link, "", note.trim(), "")
-                if (link == null) Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
+                val id = Repo.addSaved(link, "", note.trim(), "")
+                if (link != null && com.anas.secretary.util.Prefs.videoMode == "always" && com.anas.secretary.util.VideoDl.isVideoLink(link)) {
+                    val now = com.anas.secretary.util.VideoDl.start(ctx.applicationContext, id, link)
+                    Toast.makeText(ctx, if (now) "Saved. Downloading the video…" else "Saved. The video downloads on Wi-Fi", Toast.LENGTH_SHORT).show()
+                } else if (link == null) Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
                 onDismiss()
             }
         },

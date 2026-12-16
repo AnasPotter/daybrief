@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -542,11 +543,12 @@ fun BriefSleepCard(s: HealthSnap, n: SleepNight, onDetails: () -> Unit, onDone: 
 /** Health Connect shows this when you ask why Secretary wants your health data. */
 class HealthRationaleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
             SecretaryTheme {
                 val p = LocalPalette.current
-                Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().padding(24.dp)) {
+                Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding().padding(24.dp)) {
                     Text("Your health data", fontSize = 30.sp, color = p.text, modifier = Modifier.padding(top = 40.dp))
                     Text(
                         "Daybrief reads your sleep, steps, heart rate and workouts from Health Connect to show them in the app and widgets, " +

@@ -6,17 +6,25 @@ plugins {
 
 android {
     namespace = "com.anas.secretary"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.daybrief.android"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         // GitHub passes the build number, so every build is newer than the last one
         val buildNumber = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 0
         versionCode = 100 + buildNumber
         versionName = "7.$buildNumber"
+        // Video downloads bundle Python and FFmpeg per processor type: phones only need arm64
+        // (pass -Pemu to add x86_64 for the emulator)
+        ndk {
+            abiFilters += "arm64-v8a"
+            if (project.hasProperty("emu")) abiFilters += "x86_64"
+        }
     }
+    // The video downloader runs Python and FFmpeg from the app's native library folder
+    packaging { jniLibs.useLegacyPackaging = true }
 
     // public = the version anyone can download from github.com/AnasPotter/daybrief.
     // (The maintainer's own build adds a second flavor from personal.gradle, which isn't published.)
@@ -62,11 +70,11 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(composeBom)
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.activity:activity-compose:1.9.2")
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
@@ -78,8 +86,12 @@ dependencies {
     // Home screen widget
     implementation("androidx.glance:glance-appwidget:1.1.1")
     // Samsung Health data (sleep, steps, heart rate, workouts) through Health Connect, read on the phone.
-    // alpha07 is the newest version that builds with compileSdk 34 (1.1.0 needs 36).
-    implementation("androidx.health.connect:connect-client:1.1.0-alpha07")
+    implementation("androidx.health.connect:connect-client:1.1.0")
+    // Video downloads (TikTok, YouTube, Instagram…): yt-dlp with Python and FFmpeg, run on the phone
+    // Lets the hidden preview browser run a script before the page's own (TikTok reads the phone's language)
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
+    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     // Shizuku: lets "apps inside the panel" run the hidden screen as the shell user (no root)
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")

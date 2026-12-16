@@ -268,6 +268,7 @@ private fun SettingsMain(tick: Int, page: String, onOpen: (String) -> Unit) {
         "about" -> "About"
         "features" -> "Features"
         "look" -> "Look"
+        "videos" -> "Video downloads"
         else -> "Settings"
     }
     var supporting by remember { mutableStateOf(false) }
@@ -340,6 +341,11 @@ private fun SettingsMain(tick: Int, page: String, onOpen: (String) -> Unit) {
                             GroupDivider()
                             NavRow(Icons.Default.Home, Color(0xFF5E5CE6), "Look",
                                 "Glass ${glassLevels[Glass.level.coerceIn(0, 3)].lowercase()} · widgets ${glassLevels[Prefs.widgetGlass.coerceIn(0, 3)].lowercase()}") { onOpen("look") }
+                            if (com.anas.secretary.util.Features.saved) {
+                                GroupDivider()
+                                NavRow(Icons.Default.PlayArrow, Color(0xFFFF2D55), "Video downloads",
+                                    when (Prefs.videoMode) { "never" -> "Off"; "always" -> "Every video you save"; else -> "Ask when you save" }) { onOpen("videos") }
+                            }
                         }
                     }
                 }
@@ -416,6 +422,7 @@ private fun SettingsMain(tick: Int, page: String, onOpen: (String) -> Unit) {
                 }
             }
 
+            "videos" -> item(key = "videos") { VideoSettings() }
             "prompts" -> item(key = "prompts") {
                 Column {
                     SectionLabel("Ask me about")
@@ -975,5 +982,87 @@ private fun CalendarPicker(
         },
         confirmButton = { TextAction("Done") { if (chosen.isNotEmpty()) onDone(chosen) } },
         dismissButton = { TextAction("Cancel", p.sub, onDismiss) }
+    )
+}
+
+/** Settings → Video downloads: when to download videos you save, quality, Wi-Fi, Gallery, space used. */
+@Composable
+private fun VideoSettings() {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    var mode by remember { mutableStateOf(Prefs.videoMode) }
+    var quality by remember { mutableStateOf(Prefs.videoQuality) }
+    var wifi by remember { mutableStateOf(Prefs.videoWifiOnly) }
+    var gallery by remember { mutableStateOf(Prefs.videoGallery) }
+    var confirmRemove by remember { mutableStateOf(false) }
+    val vv = com.anas.secretary.util.VideoDl.version.intValue
+    // Finished videos only (same as Saved), counted off the main thread
+    val space by produceState(emptyList<Long>() to 0L, vv) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val ids = com.anas.secretary.util.VideoDl.scan(ctx).keys.toList()
+            ids to ids.sumOf { com.anas.secretary.util.VideoDl.file(ctx, it)?.length() ?: 0L }
+        }
+    }
+    val files = space.first
+    val bytes = space.second
+    Column {
+        SectionLabel("Download videos I save")
+        GroupBox {
+            Column(Modifier.padding(16.dp)) {
+                val modes = listOf("never" to "Never", "ask" to "Ask", "always" to "Always")
+                Segmented(modes.map { it.second }, modes.indexOfFirst { it.first == mode }.coerceAtLeast(1)) {
+                    mode = modes[it].first; Prefs.videoMode = mode
+                }
+                Text(
+                    when (mode) {
+                        "never" -> "Videos stay as links. Nothing is downloaded."
+                        "always" -> "TikTok, YouTube, Instagram and other videos you save download on their own."
+                        else -> "When you save a video, Daybrief offers to download it too."
+                    },
+                    fontSize = 13.sp, color = p.sub, modifier = Modifier.padding(top = 10.dp)
+                )
+            }
+        }
+        if (mode != "never") {
+            SectionLabel("Quality")
+            GroupBox {
+                Column(Modifier.padding(16.dp)) {
+                    val qs = listOf("720" to "720p", "1080" to "1080p", "best" to "Best")
+                    Segmented(qs.map { it.second }, qs.indexOfFirst { it.first == quality }.coerceAtLeast(1)) {
+                        quality = qs[it].first; Prefs.videoQuality = quality
+                    }
+                    Text("Higher quality takes more space. Short clips are usually a few MB.", fontSize = 13.sp, color = p.sub,
+                        modifier = Modifier.padding(top = 10.dp))
+                }
+            }
+            SectionLabel("Options")
+            GroupBox {
+                SwitchRow("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi and Daybrief is opened", wifi) { wifi = it; Prefs.videoWifiOnly = it }
+                GroupDivider(start = 20.dp)
+                SwitchRow("Also save to Gallery", "A copy goes to Movies › Daybrief", gallery) { gallery = it; Prefs.videoGallery = it }
+            }
+        }
+        SectionLabel("Space")
+        GroupBox {
+            SettingRow(
+                if (files.isEmpty()) "No videos on the phone" else "${files.size} ${if (files.size == 1) "video" else "videos"} · ${com.anas.secretary.util.VideoDl.sizeText(bytes)}",
+                if (files.isEmpty()) null else "Links stay in Saved when you remove videos",
+                trailing = if (files.isEmpty()) null else {
+                    { TextAction("Remove all", p.danger) { confirmRemove = true } }
+                }
+            )
+        }
+        Text(
+            "Downloads happen on your phone. Only download videos you're allowed to keep.",
+            fontSize = 12.sp, color = p.sub, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 24.dp)
+        )
+    }
+    if (confirmRemove) AlertDialog(
+        onDismissRequest = { confirmRemove = false },
+        title = { Text("Remove all videos?") },
+        text = { Text("The ${files.size} downloaded ${if (files.size == 1) "video is" else "videos are"} deleted from Daybrief. Links stay in Saved, and copies in your Gallery stay.") },
+        confirmButton = { TextButton({ confirmRemove = false; com.anas.secretary.util.VideoDl.removeAll(ctx) }) { Text("Remove", color = p.danger) } },
+        dismissButton = { TextButton({ confirmRemove = false }) { Text("Cancel") } },
+        containerColor = p.card
     )
 }

@@ -28,7 +28,7 @@ Pick only the parts you want. Each one can be switched off in Settings → Featu
 - **People**: who to call back, keep in touch, birthdays
 - **Things**: know when you last did anything (watering plants, car oil, vitamins)
 - **Health**: sleep, steps and heart rate from your watch through Health Connect
-- **Saved**: links you share and screenshots
+- **Saved**: links you share and screenshots, and videos from TikTok, YouTube, Instagram and more, downloaded to your phone to watch offline
 - **Edge lighting**: a glow on the screen edge for new messages
 - **Your day**: morning summary, bedtime reminder, a lighter day after a short night, and a weekly look back
 
@@ -40,7 +40,7 @@ Pick only the parts you want. Each one can be switched off in Settings → Featu
 
 Daybrief checks this page for new versions and offers to update itself (Settings → Backup & updates).
 
-Needs Android 8 or newer. Made with Samsung Galaxy phones and One UI in mind, works on other Android phones too.
+Needs Android 8 or newer on a 64-bit phone (almost every phone from the last few years). Made with Samsung Galaxy phones and One UI in mind, works on other Android phones too.
 
 ## Privacy
 
@@ -50,7 +50,7 @@ See [PRIVACY.md](PRIVACY.md). In short: your data never leaves your phone.
 
 Daybrief is open source under the [GNU GPL v3](LICENSE). You can read every line to see that your data stays on your phone.
 
-To build it yourself you need JDK 17, the Android SDK (API 34) and Gradle 8.7 or newer:
+To build it yourself you need JDK 17, the Android SDK (API 36) and Gradle 8.14 or newer:
 
 ```
 gradle assemblePublicDebug

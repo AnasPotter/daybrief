@@ -676,6 +676,9 @@ object Repo {
 
     fun deleteSaved(id: Long) {
         saved().firstOrNull { it.id == id }?.let { Images.delete(it.image) }
+        com.anas.secretary.util.VideoDl.cancel(id)
+        com.anas.secretary.util.VideoDl.remove(app, id)
+        com.anas.secretary.util.VideoDl.setPending(id, false)
         db.writableDatabase.delete("saved", "id=?", arrayOf(id.toString()))
         changed()
     }

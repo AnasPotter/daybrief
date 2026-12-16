@@ -26,7 +26,11 @@ import com.anas.secretary.logic.DateExtractor
 import com.anas.secretary.logic.LinkPreview
 import com.anas.secretary.logic.Preview
 import com.anas.secretary.util.Bg
+import com.anas.secretary.util.Features
 import com.anas.secretary.util.Fmt
+import com.anas.secretary.util.Prefs
+import com.anas.secretary.util.VideoDl
+import androidx.compose.foundation.clickable
 import kotlinx.coroutines.launch
 
 /** Appears in the Share menu of every app as "Save to Secretary". */
@@ -117,8 +121,10 @@ fun ShareScreen(url: String?, text: String, subject: String, source: String, onD
             }
         }
 
-        Spacer(Modifier.height(8.dp))
-        BigButton("Save") {
+        // Video posts (TikTok, YouTube, Instagram…) can be downloaded to the phone as well
+        val isVideo = url != null && Features.saved && VideoDl.isVideoLink(url)
+        var mode by remember { mutableStateOf(Prefs.videoMode) }
+        fun save(download: Boolean) {
             val extra = if (url != null) text.replace(url, "").trim().ifBlank { subject } else text
             val pv = preview
             val id = Repo.addSaved(url, extra, note.trim(), source, pv?.title, pv?.imagePath)
@@ -132,9 +138,35 @@ fun ShareScreen(url: String?, text: String, subject: String, source: String, onD
                     LinkPreview.fetch(ctx.applicationContext, url)?.let { Repo.updateSavedPreview(id, it.title, it.imagePath) }
                 }
             }
-            Toast.makeText(ctx, "Saved", Toast.LENGTH_SHORT).show()
+            val msg = if (download && url != null) {
+                if (VideoDl.start(ctx.applicationContext, id, url)) "Saved. Downloading the video…" else "Saved. The video downloads on Wi-Fi"
+            } else "Saved"
+            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
             onDone()
         }
+
+        Spacer(Modifier.height(8.dp))
+        if (isVideo && mode != "never") {
+            if (mode == "always") BigButton("Save and download video") { save(true) }
+            else {
+                BigButton("Save and download video") { save(true) }
+                Box(
+                    Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(p.field).clickable { save(false) },
+                    contentAlignment = Alignment.Center
+                ) { Text("Save link only", fontSize = 16.sp, color = p.text) }
+            }
+            GroupBox {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Always download videos", fontSize = 16.sp, color = p.text)
+                        Text("Videos you save download on their own", fontSize = 13.sp, color = p.sub)
+                    }
+                    Switch(checked = mode == "always", onCheckedChange = { on ->
+                        mode = if (on) "always" else "ask"; Prefs.videoMode = mode
+                    })
+                }
+            }
+        } else BigButton("Save") { save(false) }
         Box(Modifier.fillMaxWidth().padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
             TextAction("Cancel", p.sub, onDone)
         }

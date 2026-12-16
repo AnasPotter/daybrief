@@ -107,9 +107,38 @@ internal class OverlayOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModel
 }
 
 internal class BackFrame(ctx: Context, private val onBack: () -> Unit) : FrameLayout(ctx) {
+    private var lastBack = 0L
+    private fun back() {
+        // Older Androids send the Back key, newer ones the back callback; never act twice for one press
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastBack < 300) return
+        lastBack = now
+        onBack()
+    }
+
+    // Android 16+ (and apps aiming at it) no longer send the Back key to windows: it comes through this callback
+    private val callback: Any? =
+        if (android.os.Build.VERSION.SDK_INT >= 33) android.window.OnBackInvokedCallback { back() } else null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (android.os.Build.VERSION.SDK_INT >= 33) try {
+            findOnBackInvokedDispatcher()?.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback as android.window.OnBackInvokedCallback
+            )
+        } catch (_: Exception) {}
+    }
+
+    override fun onDetachedFromWindow() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) try {
+            findOnBackInvokedDispatcher()?.unregisterOnBackInvokedCallback(callback as android.window.OnBackInvokedCallback)
+        } catch (_: Exception) {}
+        super.onDetachedFromWindow()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
-            if (event.action == KeyEvent.ACTION_UP) onBack()
+            if (event.action == KeyEvent.ACTION_UP) back()
             return true
         }
         return super.dispatchKeyEvent(event)

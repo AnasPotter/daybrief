@@ -21,7 +21,8 @@ All of it stays in Daybrief's private storage on your phone. Nothing is sent to 
 
 The app only connects to the internet to:
 - show previews of links you save: it asks that website (or TikTok, YouTube and Instagram's preview service for their links) for the page title and picture. If that fails, it opens the page invisibly in a web view to read them, and the page may load its own content like any website,
-- check this GitHub page for a new version (automatically, at most every 12 hours, when you open the app),
+- download a video you ask for: the downloader ([yt-dlp](https://github.com/yt-dlp/yt-dlp)) runs on your phone and fetches the video straight from the site it's on, like a browser would. When you download, it updates itself from yt-dlp's GitHub page at most once a week, because video sites change often,
+- check this GitHub page for a new version (when automatic checks are on in Settings → Backup & updates: at most every 12 hours, when you open the app),
 - and save a backup where you choose (the backup is encrypted with your password).
 
 ## Removing your data

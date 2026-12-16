@@ -85,6 +85,11 @@ object Backup {
             throw WrongPassword()
         }
 
+        // Videos are named by saved id: after a restore they would land on the wrong items.
+        // Stop downloads first, so a finishing one doesn't read the database while it's being replaced
+        VideoDl.removeAll(ctx)
+        Prefs.videoPending = emptySet()
+
         // Replace current data
         Repo.close()
         val dbFile = ctx.getDatabasePath(DB_NAME)

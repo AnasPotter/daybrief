@@ -139,6 +139,20 @@ object Prefs {
     var sleepFrom: Int get() = sp.getInt("sleepFrom", 23 * 60 + 30); set(v) = sp.edit().putInt("sleepFrom", v).apply()
     var sleepTo: Int get() = sp.getInt("sleepTo", 7 * 60); set(v) = sp.edit().putInt("sleepTo", v).apply()
 
+    // ----- Video downloads of saved links -----
+    /** "never", "ask" (a Download button) or "always" (videos you save download on their own). */
+    var videoMode: String get() = str("videoMode").ifBlank { "ask" }; set(v) = setStr("videoMode", v)
+    /** "720", "1080" (default) or "best". */
+    var videoQuality: String get() = str("videoQuality").ifBlank { "1080" }; set(v) = setStr("videoQuality", v)
+    var videoWifiOnly: Boolean get() = b("videoWifiOnly", true); set(v) = setB("videoWifiOnly", v)
+    var videoGallery: Boolean get() = b("videoGallery", false); set(v) = setB("videoGallery", v)
+    /** Saved ids waiting for Wi-Fi before they download. */
+    var videoPending: Set<Long>
+        get() = sp.getStringSet("videoPending", emptySet())!!.mapNotNull { it.toLongOrNull() }.toSet()
+        set(v) = sp.edit().putStringSet("videoPending", v.map { it.toString() }.toSet()).apply()
+    /** When yt-dlp was last brought up to date. */
+    var ytdlpUpdated: Long get() = sp.getLong("ytdlpUpdated", 0L); set(v) = sp.edit().putLong("ytdlpUpdated", v).apply()
+
     /** A part of the app switched on or off (Features). Everything is on unless switched off. */
     fun feature(key: String): Boolean = sp.getBoolean(key, true)
     fun setFeature(key: String, v: Boolean) = sp.edit().putBoolean(key, v).apply()

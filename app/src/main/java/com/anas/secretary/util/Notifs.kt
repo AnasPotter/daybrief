@@ -18,11 +18,13 @@ import com.anas.secretary.ui.ScreenshotActivity
 object Notifs {
     const val CH_REMIND = "reminders"
     const val CH_SCREEN = "screenshot_popup"
+    const val CH_VIDEO = "video_downloads"
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_REMIND, "Reminders", NotificationManager.IMPORTANCE_HIGH))
         nm.deleteNotificationChannel("screenshots") // old silent channel
+        nm.createNotificationChannel(NotificationChannel(CH_VIDEO, "Video downloads", NotificationManager.IMPORTANCE_LOW))
         // HIGH = pops up on screen. No sound or vibration, so it isn't annoying.
         nm.createNotificationChannel(
             NotificationChannel(CH_SCREEN, "Screenshot prompts", NotificationManager.IMPORTANCE_HIGH).apply {

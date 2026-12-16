@@ -25,6 +25,13 @@ object WebPreview {
 
     private const val JS = """(function(){
       function m(p){var e=document.querySelector('meta[property="'+p+'"],meta[name="'+p+'"]');return e?e.content:null}
+      if(/tiktok\.com$/.test(location.hostname)&&/\/embed\//.test(location.pathname)){
+        if(/currently unavailable/i.test(document.body?document.body.innerText:''))return JSON.stringify({gone:true});
+        var c=document.querySelector('img[alt="Video Cover"]');
+        if(c&&c.naturalWidth>0)return JSON.stringify({t:null,i:c.src});
+        var v0=document.querySelector('video');if(v0&&v0.poster)return JSON.stringify({t:null,i:v0.poster});
+        return JSON.stringify({t:null,i:null});
+      }
       var v=document.querySelector('video');
       var img=m('og:image')||m('twitter:image')||(v&&v.poster)||null;
       if(!img){var all=[].slice.call(document.images).filter(function(i){return i.naturalWidth>300&&i.naturalHeight>200&&/^https?:/.test(i.src)});
@@ -42,6 +49,18 @@ object WebPreview {
                 wv.settings.loadsImagesAutomatically = true
                 wv.settings.userAgentString =
                     "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+                // TikTok's player translates its page from the phone's language, and the cover is found by its
+                // English label: make the page see English (header + navigator.language before its scripts run)
+                if (url.contains("tiktok.com/") && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    try {
+                        androidx.webkit.WebViewCompat.addDocumentStartJavaScript(
+                            wv,
+                            "try{Object.defineProperty(navigator,'language',{get:function(){return 'en-US'}});" +
+                                "Object.defineProperty(navigator,'languages',{get:function(){return ['en-US','en']}})}catch(e){}",
+                            setOf("https://www.tiktok.com")
+                        )
+                    } catch (_: Exception) {}
+                }
                 val w = 1080; val h = 1600
                 wv.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
                 wv.layout(0, 0, w, h)
@@ -61,13 +80,21 @@ object WebPreview {
                     view.evaluateJavascript(JS) { raw ->
                         try {
                             val json = JSONObject(JSONTokener(raw).nextValue() as String)
+                            // The post is gone (TikTok then shows other videos: never take their pictures)
+                            if (json.optBoolean("gone")) {
+                                log.append("browser: post unavailable; ")
+                                finish(null)
+                                return@evaluateJavascript
+                            }
                             val t = json.optString("t").ifBlank { null }?.takeUnless { it == "null" }
                             val i = json.optString("i").ifBlank { null }?.takeUnless { it == "null" }
                             if (i == null && triesLeft > 0) {
                                 main.postDelayed({ poll(view, triesLeft - 1) }, 1500)
                                 return@evaluateJavascript
                             }
-                            val shot = if (i == null) snapshot(ctx, view, w, h) else null
+                            // TikTok's player page: a picture of the page would show other (recommended) videos
+                            val tiktokEmbed = view.url.orEmpty().contains("tiktok.com/embed/")
+                            val shot = if (i == null && !tiktokEmbed) snapshot(ctx, view, w, h) else null
                             log.append("browser: title=").append(t != null).append(" image=").append(i != null).append("; ")
                             finish(Result(t, i, shot))
                         } catch (e: Exception) {
@@ -84,7 +111,7 @@ object WebPreview {
                     }
                 }
                 cont.invokeOnCancellation { finished = true; try { wv.stopLoading(); wv.destroy() } catch (_: Exception) {} }
-                wv.loadUrl(url)
+                if (url.contains("tiktok.com/")) wv.loadUrl(url, mapOf("Accept-Language" to "en-US,en;q=0.9")) else wv.loadUrl(url)
             }
         }
         if (r == null) log.append("browser: timed out; ")

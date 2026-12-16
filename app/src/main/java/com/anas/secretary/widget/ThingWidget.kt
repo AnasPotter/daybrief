@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -140,6 +142,7 @@ class ThingWidgetReceiver : GlanceAppWidgetReceiver() {
 /** Shown when the "One thing" widget is added (or reconfigured): pick which thing it shows. */
 class ThingWidgetConfig : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val widgetId = intent?.extras?.getInt(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             ?: AppWidgetManager.INVALID_APPWIDGET_ID
@@ -168,7 +171,7 @@ class ThingWidgetConfig : ComponentActivity() {
     @Composable
     private fun Picker(list: List<Triple<Tracker, String, String>>, onPick: (Tracker) -> Unit) {
         val p = LocalPalette.current
-        Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().padding(16.dp)) {
+        Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
             Text("Which thing?", fontSize = 30.sp, color = p.text, modifier = Modifier.padding(top = 40.dp, bottom = 6.dp, start = 8.dp))
             Text("The widget shows it big, and you can tap to update it.", fontSize = 14.sp, color = p.sub, modifier = Modifier.padding(start = 8.dp, bottom = 20.dp))
             if (list.isEmpty()) {

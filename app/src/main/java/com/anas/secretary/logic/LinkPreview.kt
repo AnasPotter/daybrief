@@ -76,13 +76,18 @@ object LinkPreview {
                     }
                     add(url.substringBefore('?')) // the short link itself
                 }
+                // TikTok's oEmbed stopped giving a picture or title, and its pages need scripts: the embed
+                // player page shows the video's cover once it has run, so the hidden browser reads that one
+                if (id != null) browserUrl = "https://www.tiktok.com/embed/v2/$id"
+                if (user != "@tiktok" || clean.contains("/@tiktok/")) title = "$user on TikTok"
+                site = "TikTok"
                 for (c in candidates) {
                     try {
                         val json = JSONObject(String(get("https://www.tiktok.com/oembed?url=" + enc(c), 200_000)))
-                        title = json.optString("title").ifBlank { null } ?: json.optString("author_name").ifBlank { null }
+                        json.optString("title").ifBlank { null }?.let { title = it }
+                        if (title == null) json.optString("author_name").ifBlank { null }?.let { title = it }
                         imageUrl = json.optString("thumbnail_url").ifBlank { null }
-                        site = "TikTok"
-                        log.append("oembed ok; ")
+                        log.append("oembed: image=").append(imageUrl != null).append("; ")
                         if (imageUrl != null) break
                     } catch (e: Exception) { log.append("oembed: ").append(e.message).append("; ") }
                 }
